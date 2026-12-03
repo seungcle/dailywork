@@ -270,7 +270,7 @@ function readAccount(enc: string, workerId: string) {
 
 // ── 일일 출석부 (관리자) ───────────────────────────────
 export type DailyRow = {
-  record_id: string; worker_id: string; worker_number: number; name: string; phone: string | null;
+  record_id: string; worker_id: string; worker_number: number; name: string; phone: string | null; worker_type: "laborer" | "staff";
   work_date: string; clock_in_at: Date | null; clock_out_at: Date | null; clock_out_auto: boolean; source: string; note: string;
   base_wage: number; actual_wage: number; extra_pay: number; final_wage: number; wage_note: string; wage_status: "pending" | "confirmed";
   attendance_status: "scheduled" | "working" | "done" | "missing_out";
@@ -280,7 +280,7 @@ export async function getDaily(sql: Sql, date: string) {
   await autoClockOut(sql);
   const maxHours = await getMaxShiftHours(sql);
   const rows = await sql<DailyRow[]>`
-    SELECT r.id AS record_id, w.id AS worker_id, w.worker_number, w.name, w.phone, r.work_date::text AS work_date,
+    SELECT r.id AS record_id, w.id AS worker_id, w.worker_number, w.name, w.phone, w.worker_type, r.work_date::text AS work_date,
       r.clock_in_at, r.clock_out_at, r.clock_out_auto, r.source, r.note,
       dw.base_wage, dw.actual_wage, dw.extra_pay, dw.final_wage, dw.note AS wage_note, dw.status AS wage_status,
       CASE WHEN r.clock_in_at IS NULL THEN 'scheduled'
@@ -299,7 +299,8 @@ export async function getDaily(sql: Sql, date: string) {
       done: rows.filter((r) => r.attendance_status === "done").length,
       scheduled: rows.filter((r) => r.attendance_status === "scheduled").length,
       missingOut: rows.filter((r) => r.attendance_status === "missing_out").length,
-      totalWage: rows.reduce((s, r) => s + r.final_wage, 0),
+      // 직원(staff)은 정산 제외라 일당 합계에 넣지 않는다.
+      totalWage: rows.reduce((s, r) => s + (r.worker_type === "staff" ? 0 : r.final_wage), 0),
     },
   };
 }
@@ -413,11 +414,17 @@ export async function recordHistory(sql: Sql, recordId: string) {
     ORDER BY l.created_at DESC`;
 }
 
-/** 키오스크 상단 표시용: 오늘(한국 날짜) 출근을 찍은 근무자 수. 이름 등 개인 정보는 내주지 않는다. */
+/**
+ * 키오스크 상단 표시용: 오늘(한국 날짜) 출근을 찍은 근무자 수. 이름 등 개인 정보는 내주지 않는다.
+ * count는 전체 인원이다. 배포 전부터 열려 있던 키오스크 화면이 이 칸만 읽으므로 남겨 둔다.
+ */
 export async function todayClockInCount(sql: Sql, now = new Date()) {
   const workDate = await kst(sql, now);
-  const [{ count }] = await sql<{ count: number }[]>`
-    SELECT count(DISTINCT worker_id)::int AS count FROM work_records
-    WHERE work_date = ${workDate} AND clock_in_at IS NOT NULL AND deleted_at IS NULL`;
-  return { workDate, count };
+  const [c] = await sql<{ count: number; laborers: number; staff: number }[]>`
+    SELECT count(DISTINCT r.worker_id)::int AS count,
+      (count(DISTINCT r.worker_id) FILTER (WHERE w.worker_type = 'laborer'))::int AS laborers,
+      (count(DISTINCT r.worker_id) FILTER (WHERE w.worker_type = 'staff'))::int AS staff
+    FROM work_records r JOIN workers w ON w.id = r.worker_id
+    WHERE r.work_date = ${workDate} AND r.clock_in_at IS NOT NULL AND r.deleted_at IS NULL`;
+  return { workDate, count: c.count, laborers: c.laborers, staff: c.staff };
 }

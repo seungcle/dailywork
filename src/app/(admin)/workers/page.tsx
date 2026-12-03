@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, Plus, Search } from "lucide-react";
-import { EmptyState, ErrorState, LoadingState, PageHeader, Panel } from "@/components/admin/common";
+import { EmptyState, ErrorState, LoadingState, PageHeader, Panel, WorkerTypeBadge } from "@/components/admin/common";
 import { WorkerFormDialog } from "@/components/admin/worker-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useApiData, useDebounced } from "@/hooks/use-api-data";
 import { formatPhone } from "@/lib/format";
 
-type Row = { id: string; worker_number: number; name: string; phone: string | null; base_daily_wage: number; is_active: boolean; last_work_date: string | null; bank_name: string | null; account_last4: string | null };
+type Row = { id: string; worker_number: number; name: string; phone: string | null; base_daily_wage: number; is_active: boolean; worker_type: string; last_work_date: string | null; bank_name: string | null; account_last4: string | null };
 type List = { rows: Row[]; total: number; page: number; pageSize: number };
 
 export default function WorkersPage() {
@@ -21,11 +21,12 @@ export default function WorkersPage() {
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [status, setStatus] = useState("active");
+  const [type, setType] = useState("all");
   const [sort, setSort] = useState("worker_number");
   const [dir, setDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
-  const url = `/api/admin/workers?q=${encodeURIComponent(dq)}&status=${status}&sort=${sort}&dir=${dir}&page=${page}`;
+  const url = `/api/admin/workers?q=${encodeURIComponent(dq)}&status=${status}&type=${type}&sort=${sort}&dir=${dir}&page=${page}`;
   const { data, error, loading, reload } = useApiData<List>(url);
 
   const header = (key: string, label: string, right?: boolean) => (
@@ -54,6 +55,10 @@ export default function WorkersPage() {
           <SelectTrigger className="w-28" aria-label="상태 필터"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="active">활성</SelectItem><SelectItem value="inactive">비활성</SelectItem><SelectItem value="all">전체</SelectItem></SelectContent>
         </Select>
+        <Select value={type} onValueChange={(v) => { setType(v); setPage(1); }}>
+          <SelectTrigger className="w-28" aria-label="구분 필터"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="all">전체 구분</SelectItem><SelectItem value="laborer">작업자</SelectItem><SelectItem value="staff">직원</SelectItem></SelectContent>
+        </Select>
       </div>
       <Panel>
         {error && !data ? <ErrorState message={error} onRetry={reload} /> : loading && !data ? <LoadingState /> : data && (data.rows.length === 0 ? (
@@ -63,7 +68,7 @@ export default function WorkersPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  {header("name", "이름")}<TableHead>휴대폰 번호</TableHead>{header("base_daily_wage", "기본 일당", true)}
+                  {header("name", "이름")}<TableHead>구분</TableHead><TableHead>휴대폰 번호</TableHead>{header("base_daily_wage", "기본 일당", true)}
                   <TableHead>계좌</TableHead>{header("last_work_date", "최근 근무일")}<TableHead>상태</TableHead>
                 </TableRow>
               </TableHeader>
@@ -71,6 +76,7 @@ export default function WorkersPage() {
                 {data.rows.map((w) => (
                   <TableRow key={w.id}>
                     <TableCell><Link className="font-medium text-primary hover:underline" href={`/workers/${w.id}`}>{w.name}</Link></TableCell>
+                    <TableCell><WorkerTypeBadge type={w.worker_type} /></TableCell>
                     <TableCell className="tabular-nums">{formatPhone(w.phone)}</TableCell>
                     <TableCell className="text-right tabular-nums">{w.base_daily_wage.toLocaleString()}</TableCell>
                     <TableCell className="text-sm">{w.account_last4 ? `${w.bank_name} ••••${w.account_last4}` : <span className="text-amber-700">미등록</span>}</TableCell>

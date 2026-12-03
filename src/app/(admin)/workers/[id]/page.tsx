@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Eye, EyeOff, Pencil, Trash2, UserCheck, UserX } from "lucide-react";
 import { toast } from "sonner";
-import { AttendanceBadge, ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeader, Panel, StatCard, WageBadge } from "@/components/admin/common";
+import { AttendanceBadge, ConfirmDialog, EmptyState, ErrorState, ExcludedFromSettlement, LoadingState, PageHeader, Panel, StatCard, WageBadge, WorkerTypeBadge } from "@/components/admin/common";
 import { WorkerFormDialog } from "@/components/admin/worker-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import { api } from "@/lib/api";
 import { formatClock, formatDateTime, formatPhone, formatRrn, formatWon } from "@/lib/format";
 
 type Detail = {
-  worker: { id: string; worker_number: number; name: string; phone: string | null; base_daily_wage: number; is_active: boolean; address: string; memo: string; created_at: string; last_work_date: string | null; bank_name: string | null; account_last4: string | null; rrn: string | null };
+  worker: { id: string; worker_number: number; name: string; phone: string | null; base_daily_wage: number; is_active: boolean; worker_type: "laborer" | "staff"; address: string; memo: string; created_at: string; last_work_date: string | null; bank_name: string | null; account_last4: string | null; rrn: string | null };
   rows: { record_id: string; work_date: string; clock_in_at: string | null; clock_out_at: string | null; source: string; actual_wage: number; extra_pay: number; final_wage: number; status: string }[];
   totals: { work_days: number; total_wage: number; confirmed_wage: number };
 };
@@ -32,6 +32,7 @@ export default function WorkerDetailPage({ params }: { params: Promise<{ id: str
   if (error && !data) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return null;
   const w = data.worker;
+  const staff = w.worker_type === "staff";
 
   const toggleAccount = async () => {
     if (account) return setAccount(null);
@@ -50,12 +51,18 @@ export default function WorkerDetailPage({ params }: { params: Promise<{ id: str
       {!w.is_active && <div className="mb-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">비활성 근무자입니다. 키오스크 출퇴근이 제한됩니다.</div>}
       <div className="grid gap-3 sm:grid-cols-3">
         <StatCard label="누적 근무일" value={`${data.totals.work_days}일`} hint={w.last_work_date ? `최근 ${w.last_work_date}` : "근무 기록 없음"} />
-        <StatCard label="누적 일당" value={formatWon(data.totals.total_wage)} />
-        <StatCard label="확정 금액" value={formatWon(data.totals.confirmed_wage)} tone="primary" />
+        {staff ? <>
+          <StatCard label="누적 일당" value="정산 제외" hint="직원은 정산 대상이 아닙니다." />
+          <StatCard label="확정 금액" value="-" />
+        </> : <>
+          <StatCard label="누적 일당" value={formatWon(data.totals.total_wage)} />
+          <StatCard label="확정 금액" value={formatWon(data.totals.confirmed_wage)} tone="primary" />
+        </>}
       </div>
       <Panel className="mt-4" title="기본 정보">
         <dl className="grid gap-x-6 gap-y-3 p-4 text-sm sm:grid-cols-2">
           <Item label="휴대폰 번호 (키오스크 출퇴근용)"><span className="text-lg font-semibold tabular-nums text-primary">{formatPhone(w.phone)}</span></Item>
+          <Item label="구분"><WorkerTypeBadge type={w.worker_type} />{staff && <span className="ml-2 text-xs text-muted-foreground">출퇴근만 기록하고 정산에서 제외합니다.</span>}</Item>
           <Item label="상태">{w.is_active ? <Badge variant="secondary" className="bg-emerald-100 text-emerald-800">활성</Badge> : <Badge variant="secondary">비활성</Badge>}</Item>
           <Item label="기본 일당">{formatWon(w.base_daily_wage)}</Item>
           <Item label="계좌">
@@ -82,8 +89,8 @@ export default function WorkerDetailPage({ params }: { params: Promise<{ id: str
                   <TableCell className="tabular-nums">{formatClock(r.clock_in_at, r.work_date)}</TableCell>
                   <TableCell className="tabular-nums">{formatClock(r.clock_out_at, r.work_date)}</TableCell>
                   <TableCell><AttendanceBadge status={!r.clock_in_at ? "scheduled" : r.clock_out_at ? "done" : "working"} /></TableCell>
-                  <TableCell className="text-right font-medium tabular-nums">{r.final_wage.toLocaleString()}</TableCell>
-                  <TableCell><WageBadge status={r.status} /></TableCell>
+                  <TableCell className="text-right font-medium tabular-nums">{staff ? <ExcludedFromSettlement /> : r.final_wage.toLocaleString()}</TableCell>
+                  <TableCell>{staff ? "-" : <WageBadge status={r.status} />}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -91,7 +98,7 @@ export default function WorkerDetailPage({ params }: { params: Promise<{ id: str
         )}
       </Panel>
       <WorkerFormDialog open={editOpen} onOpenChange={setEditOpen} workerId={w.id} hasAccount={!!w.account_last4}
-        initial={{ name: w.name, phone: w.phone ?? "", baseDailyWage: String(w.base_daily_wage), bankName: w.bank_name ?? "", rrn: w.rrn ? formatRrn(w.rrn) : "", address: w.address, memo: w.memo }}
+        initial={{ name: w.name, phone: w.phone ?? "", workerType: w.worker_type, baseDailyWage: String(w.base_daily_wage), bankName: w.bank_name ?? "", rrn: w.rrn ? formatRrn(w.rrn) : "", address: w.address, memo: w.memo }}
         onSaved={() => { setAccount(null); void reload(); }} />
       <ConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} destructive title="근무자 삭제" confirmLabel="삭제"
         description={`${w.name} 님의 정보와 계좌를 지웁니다. 되돌릴 수 없습니다. 출근 기록이 있는 근무자는 삭제되지 않으니 비활성화를 사용하세요.`}

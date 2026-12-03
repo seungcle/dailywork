@@ -7,6 +7,7 @@ export const GET = adminRoute(async ({ req, sql }) => {
   return listWorkers(sql, {
     q: p.get("q") ?? undefined,
     status: (["active", "inactive", "all"].includes(p.get("status") ?? "") ? p.get("status") : "active") as "active" | "inactive" | "all",
+    type: (["laborer", "staff"].includes(p.get("type") ?? "") ? p.get("type") : "all") as "laborer" | "staff" | "all",
     sort: p.get("sort") ?? undefined,
     dir: p.get("dir") === "desc" ? "desc" : "asc",
     page: Number(p.get("page") ?? 1) || 1,

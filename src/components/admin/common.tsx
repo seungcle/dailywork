@@ -75,6 +75,18 @@ export function WageBadge({ status }: { status: string }) {
     : <Badge variant="secondary" className="bg-slate-100 text-slate-600">미확정</Badge>;
 }
 
+/** 근무자 구분. 직원은 정산에서 제외된다. */
+export function WorkerTypeBadge({ type }: { type: string }) {
+  return type === "staff"
+    ? <Badge variant="secondary" className="bg-violet-100 text-violet-800">직원</Badge>
+    : <Badge variant="outline">작업자</Badge>;
+}
+
+/** 직원 기록의 금액 칸 대신 보여 준다. */
+export function ExcludedFromSettlement() {
+  return <span className="text-xs text-muted-foreground" title="직원은 정산 대상이 아닙니다.">정산 제외</span>;
+}
+
 /** 확인 대화상자. reasonLabel을 주면 사유를 필수로 받는다. */
 export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel = "확인", destructive, reasonLabel, onConfirm }: {
   open: boolean; onOpenChange: (o: boolean) => void; title: string; description?: React.ReactNode; confirmLabel?: string;

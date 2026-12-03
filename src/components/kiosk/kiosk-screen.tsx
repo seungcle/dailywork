@@ -61,20 +61,34 @@ function Clock() {
 const COUNT_REFRESH_MS = 30_000;
 const kstHour = (iso: string) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", hour: "numeric", hourCycle: "h23" }).format(new Date(iso)));
 
-/** 오늘 출근한 인원. 30초마다, 그리고 누가 출근을 찍을 때마다 새로 읽는다. 못 읽으면 직전 숫자를 그대로 둔다. */
+type TodayCounts = { count: number; laborers?: number; staff?: number };
+
+/**
+ * 오늘 출근한 인원. 30초마다, 그리고 누가 출근을 찍을 때마다 새로 읽는다. 못 읽으면 직전 숫자를 그대로 둔다.
+ * 작업자·직원 인원을 나눠 보여 준다. 서버가 아직 나눈 값을 주지 않으면(배포 직후 등) 전체 인원만 보인다.
+ */
 function TodayCount({ refreshKey }: { refreshKey: number }) {
-  const [count, setCount] = useState<number | null>(null);
+  const [c, setC] = useState<TodayCounts | null>(null);
   useEffect(() => {
     let alive = true;
-    const load = () => api<{ count: number }>("/api/kiosk/today").then((r) => { if (alive) setCount(r.count); }).catch(() => { /* 다음 주기에 다시 읽는다 */ });
+    const load = () => api<TodayCounts>("/api/kiosk/today").then((r) => { if (alive) setC(r); }).catch(() => { /* 다음 주기에 다시 읽는다 */ });
     void load();
     const t = setInterval(load, COUNT_REFRESH_MS);
     return () => { alive = false; clearInterval(t); };
   }, [refreshKey]);
+  const split = c && typeof c.laborers === "number" && typeof c.staff === "number";
   return (
     <div className="rounded-xl bg-white/10 px-5 py-2 text-center">
       <div className="text-sm text-blue-200">오늘 출근</div>
-      <div className="text-3xl font-bold tabular-nums">{count ?? "-"}<span className="ml-1 text-xl font-semibold">명</span></div>
+      {split ? (
+        <div className="text-3xl font-bold tabular-nums whitespace-nowrap">
+          <span className="mr-1 text-xl font-semibold">작업자</span>{c.laborers}<span className="ml-1 text-xl font-semibold">명</span>
+          <span className="mx-2 text-xl text-blue-200">·</span>
+          <span className="mr-1 text-xl font-semibold">직원</span>{c.staff}<span className="ml-1 text-xl font-semibold">명</span>
+        </div>
+      ) : (
+        <div className="text-3xl font-bold tabular-nums">{c?.count ?? "-"}<span className="ml-1 text-xl font-semibold">명</span></div>
+      )}
     </div>
   );
 }

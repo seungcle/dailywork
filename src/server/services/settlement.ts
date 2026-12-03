@@ -36,7 +36,7 @@ export type SettlementRow = {
   confirmed_wage: number; pending_wage: number; pending_count: number; confirmed_count: number; open_count: number;
 };
 
-/** 기간별 근무자 집계. 근무일은 출근한 날(work_date) 기준이다. */
+/** 기간별 근무자 집계. 근무일은 출근한 날(work_date) 기준이다. 직원(staff)은 정산 대상이 아니어서 뺀다. */
 export async function settlementReport(sql: Sql, from: string, to: string) {
   await autoClockOut(sql); // 18:00이 지난 근무는 퇴근이 채워진 상태로 보여 주고 확정한다
   if (from > to) throw badRequest("시작일이 종료일보다 늦습니다.");
@@ -51,6 +51,7 @@ export async function settlementReport(sql: Sql, from: string, to: string) {
       (count(*) FILTER (WHERE r.clock_in_at IS NOT NULL AND r.clock_out_at IS NULL))::int AS open_count
     FROM work_records r JOIN workers w ON w.id = r.worker_id JOIN daily_wages dw ON dw.work_record_id = r.id
     WHERE r.work_date BETWEEN ${from} AND ${to} AND r.deleted_at IS NULL
+      AND (w.worker_type = 'laborer' OR dw.status = 'confirmed') -- 직원으로 바뀌기 전에 확정된 일당은 계속 보이고 해제할 수 있어야 한다
     GROUP BY w.id, w.phone, w.name, w.worker_number ORDER BY w.worker_number`;
   const sum = (k: keyof SettlementRow) => rows.reduce((s, r) => s + Number(r[k]), 0);
   return {
@@ -67,21 +68,24 @@ export async function settlementDetails(sql: Sql, from: string, to: string, work
   return sql`
     SELECT r.id AS record_id, r.work_date::text AS work_date, r.clock_in_at, r.clock_out_at, r.source,
       dw.base_wage, dw.actual_wage, dw.extra_pay, dw.final_wage, dw.note AS wage_note, dw.status, dw.confirmed_at
-    FROM work_records r JOIN daily_wages dw ON dw.work_record_id = r.id
+    FROM work_records r JOIN workers w ON w.id = r.worker_id JOIN daily_wages dw ON dw.work_record_id = r.id
     WHERE r.worker_id = ${workerId} AND r.work_date BETWEEN ${from} AND ${to} AND r.deleted_at IS NULL
+      AND (w.worker_type = 'laborer' OR dw.status = 'confirmed')
     ORDER BY r.work_date`;
 }
 
 /**
  * 기간 내 미확정 일당을 확정한다. 퇴근 누락이나 0원은 잘못 지급될 수 있어 건너뛰고 건수를 알려 준다.
+ * 직원(staff)의 일당은 근무자·기록을 콕 집어 보내도 확정하지 않는다(정산 제외).
  */
 export async function confirmWages(sql: Sql, input: { from: string; to: string; workerIds?: string[]; recordIds?: string[]; adminId: string }) {
   await autoClockOut(sql); // 18:00이 지난 근무는 퇴근이 채워진 상태로 보여 주고 확정한다
   return tx(sql, async (t) => {
     const candidates = await t<{ record_id: string; open: boolean; final_wage: number }[]>`
       SELECT r.id AS record_id, (r.clock_in_at IS NOT NULL AND r.clock_out_at IS NULL) AS open, dw.final_wage
-      FROM work_records r JOIN daily_wages dw ON dw.work_record_id = r.id
+      FROM work_records r JOIN workers w ON w.id = r.worker_id JOIN daily_wages dw ON dw.work_record_id = r.id
       WHERE r.work_date BETWEEN ${input.from} AND ${input.to} AND r.deleted_at IS NULL AND dw.status = 'pending'
+        AND w.worker_type = 'laborer'
         AND (${input.workerIds == null} OR r.worker_id = ANY(${input.workerIds ?? []}::uuid[]))
         AND (${input.recordIds == null} OR r.id = ANY(${input.recordIds ?? []}::uuid[]))
       FOR UPDATE OF dw`;

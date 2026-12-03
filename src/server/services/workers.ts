@@ -9,6 +9,10 @@ import { autoClockOut } from "./attendance";
 
 const money = z.number().int().min(0).max(100_000_000);
 
+/** laborer: 작업자(정산 대상), staff: 직원(출퇴근만 기록하고 정산에서 뺀다) */
+export const WORKER_TYPES = ["laborer", "staff"] as const;
+export type WorkerType = (typeof WORKER_TYPES)[number];
+
 export const workerInputSchema = z.object({
   name: z.string().trim().min(1, "이름을 입력해 주세요.").max(50),
   // 키오스크에서 이 번호로 본인을 찾으므로 필수이고 010 휴대폰 번호만 받는다.
@@ -20,13 +24,15 @@ export const workerInputSchema = z.object({
   rrn: z.string().nullish().transform((v) => (v ? v.replace(/[^0-9]/g, "") : null)).refine((v) => v === null || /^[0-9]{13}$/.test(v), "주민등록번호는 13자리여야 합니다."),
   address: z.string().trim().max(200, "주소는 200자 이내로 입력해 주세요.").default(""),
   memo: z.string().max(1000).default(""),
+  // 배포 전 화면은 이 칸을 보내지 않는다. 등록 때 빠지면 작업자, 수정 때 빠지면 기존 값을 유지한다.
+  workerType: z.enum(WORKER_TYPES).optional(),
   // 예금주를 따로 받지 않으면 근무자 이름(나이·괄호 표기를 뺀 것)으로 채운다.
 }).transform((i) => ({ ...i, accountHolder: i.accountHolder || (i.accountNumber ? holderName(i.name) : i.accountHolder) }));
 export type WorkerInput = z.output<typeof workerInputSchema>;
 
 export type WorkerListRow = {
   id: string; worker_number: number; name: string; phone: string | null; base_daily_wage: number; is_active: boolean;
-  address: string; memo: string; created_at: Date; last_work_date: string | null; bank_name: string | null; account_last4: string | null; account_holder: string | null;
+  address: string; memo: string; worker_type: WorkerType; created_at: Date; last_work_date: string | null; bank_name: string | null; account_last4: string | null; account_holder: string | null;
 };
 
 const SORTS: Record<string, string> = {
@@ -34,10 +40,11 @@ const SORTS: Record<string, string> = {
   base_daily_wage: "w.base_daily_wage", last_work_date: "last_work_date",
 };
 
-export async function listWorkers(sql: Sql, opts: { q?: string; status?: "active" | "inactive" | "all"; sort?: string; dir?: "asc" | "desc"; page?: number; pageSize?: number } = {}) {
+export async function listWorkers(sql: Sql, opts: { q?: string; status?: "active" | "inactive" | "all"; type?: WorkerType | "all"; sort?: string; dir?: "asc" | "desc"; page?: number; pageSize?: number } = {}) {
   const q = opts.q?.trim() ?? "";
   const digits = q.replace(/\D/g, "");
   const status = opts.status ?? "active";
+  const type = opts.type ?? "all";
   const page = Math.max(opts.page ?? 1, 1);
   const pageSize = Math.min(opts.pageSize ?? 30, 100);
   const sortCol = SORTS[opts.sort ?? ""] ?? "w.worker_number";
@@ -46,9 +53,10 @@ export async function listWorkers(sql: Sql, opts: { q?: string; status?: "active
   const where = sql`
     (${q === ""} OR w.name ILIKE ${like}
       OR (${digits !== ""} AND w.phone LIKE ${"%" + digits + "%"}))
-    AND (${status === "all"} OR w.is_active = ${status === "active"})`;
+    AND (${status === "all"} OR w.is_active = ${status === "active"})
+    AND (${type === "all"} OR w.worker_type = ${type})`;
   const rows = await sql<WorkerListRow[]>`
-    SELECT w.id, w.worker_number, w.name, w.phone, w.base_daily_wage, w.is_active, w.address, w.memo, w.created_at,
+    SELECT w.id, w.worker_number, w.name, w.phone, w.base_daily_wage, w.is_active, w.address, w.memo, w.worker_type, w.created_at,
       (SELECT max(r.work_date)::text FROM work_records r WHERE r.worker_id = w.id AND r.deleted_at IS NULL) AS last_work_date,
       a.bank_name, a.account_last4, a.account_holder
     FROM workers w LEFT JOIN worker_payment_accounts a ON a.worker_id = w.id AND a.is_current
@@ -116,6 +124,7 @@ async function replaceAccount(t: Sql, workerId: string, i: WorkerInput) {
 export async function createWorker(sql: Sql, input: WorkerInput, adminId: string, opts: { allowDuplicate?: boolean } = {}) {
   assertAccountComplete(input);
   const rrn = rrnColumns(input);
+  const workerType = input.workerType ?? "laborer";
   return mapPhoneConflict(() => tx(sql, async (t) => {
     await assertPhoneFree(t, input.phone);
     if (!opts.allowDuplicate) {
@@ -125,13 +134,13 @@ export async function createWorker(sql: Sql, input: WorkerInput, adminId: string
       if (dups.length) throw conflict("DUPLICATE_WORKER", "이미 등록된 근무자와 정보가 겹칩니다.", { candidates: dups });
     }
     const [w] = await t<{ id: string; worker_number: number }[]>`
-      INSERT INTO workers (name, phone, base_daily_wage, rrn_enc, rrn_hash, address, memo, created_by)
-      VALUES (${input.name}, ${input.phone}, ${input.baseDailyWage}, ${rrn?.enc ?? null}, ${rrn?.hash ?? null}, ${input.address}, ${input.memo}, ${adminId})
+      INSERT INTO workers (name, phone, base_daily_wage, rrn_enc, rrn_hash, address, memo, worker_type, created_by)
+      VALUES (${input.name}, ${input.phone}, ${input.baseDailyWage}, ${rrn?.enc ?? null}, ${rrn?.hash ?? null}, ${input.address}, ${input.memo}, ${workerType}, ${adminId})
       RETURNING id, worker_number`;
     if (input.accountNumber) await replaceAccount(t, w.id, input);
     await audit(t, {
       administratorId: adminId, action: "worker.create", targetType: "worker", targetId: w.id,
-      after: { worker_number: w.worker_number, name: input.name, base_daily_wage: input.baseDailyWage, has_account: !!input.accountNumber, has_rrn: !!rrn },
+      after: { worker_number: w.worker_number, name: input.name, base_daily_wage: input.baseDailyWage, worker_type: workerType, has_account: !!input.accountNumber, has_rrn: !!rrn },
     });
     return w;
   }));
@@ -139,7 +148,7 @@ export async function createWorker(sql: Sql, input: WorkerInput, adminId: string
 
 export async function getWorker(sql: Sql, id: string) {
   const [w] = await sql<(WorkerListRow & { has_rrn: boolean; rrn_enc: string | null })[]>`
-    SELECT w.id, w.worker_number, w.name, w.phone, w.base_daily_wage, w.is_active, w.address, w.memo, w.created_at,
+    SELECT w.id, w.worker_number, w.name, w.phone, w.base_daily_wage, w.is_active, w.address, w.memo, w.worker_type, w.created_at,
       (w.rrn_enc IS NOT NULL) AS has_rrn, w.rrn_enc,
       (SELECT max(r.work_date)::text FROM work_records r WHERE r.worker_id = w.id AND r.deleted_at IS NULL) AS last_work_date,
       a.bank_name, a.account_last4, a.account_holder
@@ -164,7 +173,9 @@ export async function updateWorker(sql: Sql, id: string, input: WorkerInput, adm
     const accountChanging = !!input.accountNumber;
     if (accountChanging) assertAccountComplete(input);
     else if (input.bankName && !before.account_last4) throw badRequest("은행명과 계좌번호를 모두 입력해 주세요.");
+    const workerType = input.workerType ?? before.worker_type;
     await t`UPDATE workers SET name = ${input.name}, phone = ${input.phone}, base_daily_wage = ${input.baseDailyWage}, address = ${input.address}, memo = ${input.memo},
+              worker_type = ${workerType},
               rrn_enc = COALESCE(${rrn?.enc ?? null}, rrn_enc), rrn_hash = COALESCE(${rrn?.hash ?? null}, rrn_hash)
             WHERE id = ${id}`;
     if (accountChanging) await replaceAccount(t, id, input);
@@ -174,8 +185,8 @@ export async function updateWorker(sql: Sql, id: string, input: WorkerInput, adm
     }
     await audit(t, {
       administratorId: adminId, action: "worker.update", targetType: "worker", targetId: id,
-      before: { name: before.name, phone: before.phone, base_daily_wage: before.base_daily_wage, address: before.address, account_last4: before.account_last4 },
-      after: { name: input.name, phone: input.phone, base_daily_wage: input.baseDailyWage, address: input.address, account_changed: accountChanging, rrn_changed: !!rrn },
+      before: { name: before.name, phone: before.phone, base_daily_wage: before.base_daily_wage, address: before.address, worker_type: before.worker_type, account_last4: before.account_last4 },
+      after: { name: input.name, phone: input.phone, base_daily_wage: input.baseDailyWage, address: input.address, worker_type: workerType, account_changed: accountChanging, rrn_changed: !!rrn },
     });
   }));
 }
