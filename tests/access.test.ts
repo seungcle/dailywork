@@ -133,7 +133,7 @@ describe("비등록 키오스크 차단", () => {
     await attendance(request("/api/kiosk/attendance", { method: "POST", body: { phone: PHONE, action: "clock_in" }, cookies }), noParams);
     const body = await (await today(request("/api/kiosk/today", { cookies }), noParams)).json();
     expect(body.count).toBe(1);
-    expect(Object.keys(body).sort()).toEqual(["count", "workDate"]);
+    expect(Object.keys(body).sort()).toEqual(["count", "laborers", "staff", "workDate"]);
   });
 
   it("등록되지 않은 번호는 거절하고 거절 이력을 남긴다", async () => {

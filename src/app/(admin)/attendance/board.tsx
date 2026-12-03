@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, CopyPlus, History, Loader2, Pencil, Search, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
-import { AttendanceBadge, ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeader, Panel, StatCard, WageBadge } from "@/components/admin/common";
+import { AttendanceBadge, ConfirmDialog, EmptyState, ErrorState, ExcludedFromSettlement, LoadingState, PageHeader, Panel, StatCard, WageBadge, WorkerTypeBadge } from "@/components/admin/common";
 import { WorkerPicker, type PickedWorker } from "@/components/admin/worker-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { api } from "@/lib/api";
 import { addDays, formatClock, formatDateTime, formatPhone, formatWon, fromKstInput, kstDate, parseMoney, toKstInput } from "@/lib/format";
 
 type Row = {
-  record_id: string; worker_id: string; phone: string; name: string; work_date: string; clock_in_at: string | null; clock_out_at: string | null;
+  record_id: string; worker_id: string; phone: string; name: string; worker_type?: string; work_date: string; clock_in_at: string | null; clock_out_at: string | null;
   source: string; clock_out_auto: boolean; base_wage: number; actual_wage: number; extra_pay: number; final_wage: number; wage_status: string; attendance_status: string;
 };
 type Daily = { date: string; dayWage: number | null; rows: Row[]; summary: { total: number; working: number; done: number; scheduled: number; missingOut: number; totalWage: number } };
@@ -83,7 +83,7 @@ export function AttendanceBoard({ date }: { date: string }) {
                 <TableBody>
                   {rows.map((r) => (
                     <TableRow key={r.record_id}>
-                      <TableCell className="font-medium">{r.name}</TableCell>
+                      <TableCell className="font-medium">{r.name}{r.worker_type === "staff" && <span className="ml-1.5"><WorkerTypeBadge type="staff" /></span>}</TableCell>
                       <TableCell className="tabular-nums">{formatPhone(r.phone)}</TableCell>
                       <TableCell className="tabular-nums">{formatClock(r.clock_in_at, r.work_date)}</TableCell>
                       <TableCell className="tabular-nums">
@@ -92,10 +92,17 @@ export function AttendanceBoard({ date }: { date: string }) {
                       </TableCell>
                       <TableCell><AttendanceBadge status={r.attendance_status} /></TableCell>
                       <TableCell><Badge variant="outline">{r.source === "kiosk" ? "키오스크" : "수동"}</Badge></TableCell>
-                      <TableCell className="text-right"><MoneyCell key={`a-${r.record_id}-${r.actual_wage}`} recordId={r.record_id} field="actualWage" value={r.actual_wage} label={`${r.name} 당일 일당`} disabled={r.wage_status === "confirmed"} onSaved={reload} /></TableCell>
-                      <TableCell className="text-right"><MoneyCell key={`e-${r.record_id}-${r.extra_pay}`} recordId={r.record_id} field="extraPay" value={r.extra_pay} label={`${r.name} 추가 지급액`} disabled={r.wage_status === "confirmed"} onSaved={reload} /></TableCell>
-                      <TableCell className="text-right font-semibold tabular-nums">{r.final_wage.toLocaleString()}</TableCell>
-                      <TableCell><WageBadge status={r.wage_status} /></TableCell>
+                      {r.worker_type === "staff" ? <>
+                        <TableCell className="text-right"><ExcludedFromSettlement /></TableCell>
+                        <TableCell className="text-right">-</TableCell>
+                        <TableCell className="text-right">-</TableCell>
+                        <TableCell>-</TableCell>
+                      </> : <>
+                        <TableCell className="text-right"><MoneyCell key={`a-${r.record_id}-${r.actual_wage}`} recordId={r.record_id} field="actualWage" value={r.actual_wage} label={`${r.name} 당일 일당`} disabled={r.wage_status === "confirmed"} onSaved={reload} /></TableCell>
+                        <TableCell className="text-right"><MoneyCell key={`e-${r.record_id}-${r.extra_pay}`} recordId={r.record_id} field="extraPay" value={r.extra_pay} label={`${r.name} 추가 지급액`} disabled={r.wage_status === "confirmed"} onSaved={reload} /></TableCell>
+                        <TableCell className="text-right font-semibold tabular-nums">{r.final_wage.toLocaleString()}</TableCell>
+                        <TableCell><WageBadge status={r.wage_status} /></TableCell>
+                      </>}
                       <TableCell className="whitespace-nowrap text-right">
                         <Button variant="ghost" size="icon-sm" aria-label={`${r.name} 출퇴근 시각 수정`} title="시각 수정" disabled={r.wage_status === "confirmed"} onClick={() => setEditing(r)}><Pencil className="size-3.5" /></Button>
                         <Button variant="ghost" size="icon-sm" aria-label={`${r.name} 변경 이력`} title="변경 이력" onClick={() => setHistory(r)}><History className="size-3.5" /></Button>

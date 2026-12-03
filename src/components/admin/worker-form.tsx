@@ -7,12 +7,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import { formatPhone, formatPhoneInput, parseMoney } from "@/lib/format";
 
-export type WorkerFormValue = { name: string; phone: string; baseDailyWage: string; bankName: string; accountNumber: string; rrn: string; address: string; memo: string };
-const EMPTY: WorkerFormValue = { name: "", phone: "", baseDailyWage: "", bankName: "", accountNumber: "", rrn: "", address: "", memo: "" };
+export type WorkerType = "laborer" | "staff";
+export const WORKER_TYPE_LABEL: Record<WorkerType, string> = { laborer: "작업자", staff: "직원" };
+export type WorkerFormValue = { name: string; phone: string; workerType: WorkerType; baseDailyWage: string; bankName: string; accountNumber: string; rrn: string; address: string; memo: string };
+const EMPTY: WorkerFormValue = { name: "", phone: "", workerType: "laborer", baseDailyWage: "", bankName: "", accountNumber: "", rrn: "", address: "", memo: "" };
 type Candidate = { id: string; name: string; phone: string | null; is_active: boolean; reasons: string[]; strong: boolean };
 
 type Props = {
@@ -55,7 +58,7 @@ function WorkerForm({ onOpenChange, workerId, initial, hasAccount, onSaved }: Pr
     const wage = parseMoney(v.baseDailyWage);
     if (wage === null) { setError("기본 일당은 숫자로 입력해 주세요."); return; }
     const worker = {
-      name: v.name, phone: v.phone || null, baseDailyWage: wage, bankName: v.bankName || null, accountNumber: v.accountNumber || null,
+      name: v.name, phone: v.phone || null, workerType: v.workerType, baseDailyWage: wage, bankName: v.bankName || null, accountNumber: v.accountNumber || null,
       rrn: v.rrn || null, address: v.address, memo: v.memo,
     };
     setBusy(true); setError(null);
@@ -88,6 +91,12 @@ function WorkerForm({ onOpenChange, workerId, initial, hasAccount, onSaved }: Pr
         <form id="worker-form" className="grid grid-cols-2 gap-3" onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
           <F id="w-name" label="이름 *"><Input id="w-name" required value={v.name} onChange={set("name")} onBlur={check} /></F>
           <F id="w-phone" label="휴대폰 번호 *"><Input id="w-phone" required inputMode="tel" placeholder="010-0000-0000" value={v.phone} onChange={(e) => { setBlocked(false); setV((x) => ({ ...x, phone: formatPhoneInput(e.target.value) })); }} onBlur={check} /></F>
+          <F id="w-type" label="구분" hint={v.workerType === "staff" ? "직원은 출퇴근만 기록하고 정산에서 제외합니다." : undefined}>
+            <Select value={v.workerType} onValueChange={(t) => setV((x) => ({ ...x, workerType: t as WorkerType }))}>
+              <SelectTrigger id="w-type" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="laborer">작업자</SelectItem><SelectItem value="staff">직원</SelectItem></SelectContent>
+            </Select>
+          </F>
           <F id="w-wage" label="기본 일당 (원)"><Input id="w-wage" inputMode="numeric" placeholder="150000" value={v.baseDailyWage} onChange={set("baseDailyWage")} /></F>
           <F id="w-bank" label="은행명"><Input id="w-bank" value={v.bankName} onChange={set("bankName")} /></F>
           <F id="w-account" label="계좌번호" hint={editing && hasAccount ? "변경할 때만 입력하세요." : undefined}>
