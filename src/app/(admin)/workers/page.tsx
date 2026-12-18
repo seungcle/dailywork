@@ -22,8 +22,9 @@ export default function WorkersPage() {
   const dq = useDebounced(q);
   const [status, setStatus] = useState("active");
   const [type, setType] = useState("all");
-  const [sort, setSort] = useState("worker_number");
-  const [dir, setDir] = useState<"asc" | "desc">("desc");
+  // 기본은 이름 가나다순. 등록순은 예전 기본값처럼 최근 등록한 사람이 먼저 보인다.
+  const [sort, setSort] = useState("name");
+  const [dir, setDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
   const url = `/api/admin/workers?q=${encodeURIComponent(dq)}&status=${status}&type=${type}&sort=${sort}&dir=${dir}&page=${page}`;
@@ -58,6 +59,16 @@ export default function WorkersPage() {
         <Select value={type} onValueChange={(v) => { setType(v); setPage(1); }}>
           <SelectTrigger className="w-28" aria-label="구분 필터"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">전체 구분</SelectItem><SelectItem value="laborer">작업자</SelectItem><SelectItem value="staff">직원</SelectItem></SelectContent>
+        </Select>
+        <Select value={sort === "name" || sort === "worker_number" ? sort : "column"} onValueChange={(v) => {
+          if (v === "column") return;
+          setSort(v); setDir(v === "name" ? "asc" : "desc"); setPage(1);
+        }}>
+          <SelectTrigger className="w-36" aria-label="정렬"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="name">이름순 (가나다)</SelectItem><SelectItem value="worker_number">등록순</SelectItem>
+            {sort !== "name" && sort !== "worker_number" && <SelectItem value="column" disabled>표 머리글 기준</SelectItem>}
+          </SelectContent>
         </Select>
       </div>
       <Panel>
