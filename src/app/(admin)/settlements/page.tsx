@@ -7,6 +7,7 @@ import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeader, Panel,
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useApiData } from "@/hooks/use-api-data";
@@ -47,8 +48,9 @@ export default function SettlementsPage() {
   const [anchor, setAnchor] = useState(today);
   const [custom, setCustom] = useState({ from: addDays(today, -6), to: today });
   const { from, to } = useMemo(() => rangeOf(period, anchor, custom), [period, anchor, custom]);
+  const [sort, setSort] = useState<"name" | "number">("name");
   const invalid = !from || !to || from > to;
-  const { data, error, loading, reload } = useApiData<Report>(invalid ? null : `/api/admin/settlements?from=${from}&to=${to}`);
+  const { data, error, loading, reload } = useApiData<Report>(invalid ? null : `/api/admin/settlements?from=${from}&to=${to}&sort=${sort}`);
   const [open, setOpen] = useState<string | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
   const [detailVersion, setDetailVersion] = useState(0);
@@ -77,6 +79,10 @@ export default function SettlementsPage() {
           <Input type="date" aria-label="기준 날짜" className="w-40" value={anchor} onChange={(e) => e.target.value && setAnchor(e.target.value)} />
         )}
         <div className="pb-1.5 text-sm text-muted-foreground tabular-nums">{from} ~ {to}</div>
+        <Select value={sort} onValueChange={(v) => setSort(v as "name" | "number")}>
+          <SelectTrigger className="ml-auto w-36" aria-label="정렬"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="name">이름순 (가나다)</SelectItem><SelectItem value="number">등록순</SelectItem></SelectContent>
+        </Select>
       </div>
       {invalid ? <ErrorState message="시작일이 종료일보다 늦습니다." /> : error && !data ? <ErrorState message={error} onRetry={reload} /> : loading && !data ? <LoadingState /> : data && (
         <>

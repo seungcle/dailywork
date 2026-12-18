@@ -35,8 +35,11 @@ export type WorkerListRow = {
   address: string; memo: string; worker_type: WorkerType; created_at: Date; last_work_date: string | null; bank_name: string | null; account_last4: string | null; account_holder: string | null;
 };
 
+// 이름은 코드값 순(COLLATE "C")으로 정렬한다. 한글 음절은 코드값 순서가 곧 가나다 순이고,
+// DB 기본 정렬 규칙(로케일)과 상관없이 어디서나 같은 결과가 나온다.
+const NAME_ORDER = `w.name COLLATE "C"`;
 const SORTS: Record<string, string> = {
-  worker_number: "w.worker_number", name: "w.name", created_at: "w.created_at",
+  worker_number: "w.worker_number", number: "w.worker_number", name: NAME_ORDER, created_at: "w.created_at",
   base_daily_wage: "w.base_daily_wage", last_work_date: "last_work_date",
 };
 
@@ -47,7 +50,7 @@ export async function listWorkers(sql: Sql, opts: { q?: string; status?: "active
   const type = opts.type ?? "all";
   const page = Math.max(opts.page ?? 1, 1);
   const pageSize = Math.min(opts.pageSize ?? 30, 100);
-  const sortCol = SORTS[opts.sort ?? ""] ?? "w.worker_number";
+  const sortCol = SORTS[opts.sort ?? ""] ?? NAME_ORDER; // 기본은 이름(가나다)순
   const dir = opts.dir === "desc" ? "DESC" : "ASC";
   const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const where = sql`
