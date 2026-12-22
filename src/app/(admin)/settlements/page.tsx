@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
-import { CheckCheck, ChevronDown, ChevronRight, Undo2 } from "lucide-react";
+import { CheckCheck, ChevronDown, ChevronRight, Download, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeader, Panel, StatCard, WageBadge } from "@/components/admin/common";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useApiData } from "@/hooks/use-api-data";
-import { api } from "@/lib/api";
+import { api, download } from "@/lib/api";
 import { addDays, formatClock, formatPhone, formatWon, kstDate } from "@/lib/format";
 
 type Row = { worker_id: string; phone: string; name: string; work_days: number; total_wage: number; confirmed_wage: number; pending_wage: number; pending_count: number; confirmed_count: number; open_count: number };
@@ -56,6 +56,14 @@ export default function SettlementsPage() {
   const [detailVersion, setDetailVersion] = useState(0);
   const refresh = () => { void reload(); setDetailVersion((v) => v + 1); };
 
+  const [exporting, setExporting] = useState(false);
+  const exportExcel = async () => {
+    setExporting(true);
+    try { await download("/api/admin/settlements/export", { body: { from, to, sort } }); }
+    catch (e) { toast.error((e as Error).message); }
+    finally { setExporting(false); }
+  };
+
   const confirm = async (body: object) => {
     try { notifyConfirm(await api<ConfirmResult>("/api/admin/settlements/confirm", { body: { from, to, ...body } })); refresh(); }
     catch (e) { toast.error((e as Error).message); throw e; }
@@ -64,6 +72,8 @@ export default function SettlementsPage() {
   return (
     <>
       <PageHeader title="일당 정산" description="금액을 확인하고 확정하세요. 세금·보험료는 계산하지 않으며, 표시 금액은 공제 전 일당입니다.">
+        {/* 직원만 근무한 기간은 아래 집계가 비어 있어도 받을 내용이 있으므로, 집계가 비었다고 막지 않는다. */}
+        <Button variant="outline" disabled={invalid || exporting} title="은행·계좌번호가 담깁니다. 받은 이력이 남습니다" onClick={exportExcel}><Download className="size-4" />{exporting ? "만드는 중…" : "엑셀 받기"}</Button>
         <Button disabled={!data?.summary.pendingCount} onClick={() => setConfirmAll(true)}><CheckCheck className="size-4" />기간 전체 확정</Button>
       </PageHeader>
       <div className="mb-3 flex flex-wrap items-end gap-3">

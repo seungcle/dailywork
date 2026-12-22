@@ -260,10 +260,10 @@ export async function lookupForKiosk(sql: Sql, phone: string, now = new Date()) 
   };
 }
 
-/** 계좌를 읽지 못해도 출근은 막지 않는다. 화면에는 계좌 확인이 필요하다고 보인다. */
-function readAccount(enc: string, workerId: string) {
+/** 계좌를 읽지 못해도 출근(키오스크)이나 엑셀 받기를 막지 않는다. 화면과 파일에는 계좌 확인이 필요하다고 보인다. */
+export function readAccount(enc: string, workerId: string, from: "kiosk" | "export" = "kiosk") {
   try { return decryptField(enc); } catch (e) {
-    console.error("[kiosk] 계좌번호 복호화 실패", { workerId, error: (e as Error).message });
+    console.error(`[${from}] 계좌번호 복호화 실패`, { workerId, error: (e as Error).message });
     return null;
   }
 }
